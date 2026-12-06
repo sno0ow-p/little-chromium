@@ -1,0 +1,318 @@
+import AppKit
+import Foundation
+
+// MARK: - Models
+
+struct ProfileEntry: Codable {
+    let directory: String
+    let name: String
+    let email: String?
+}
+
+struct LittleChromeConfig: Codable {
+    let chromePath: String?
+    let profiles: [ProfileEntry]
+}
+
+struct SourceAppRecord: Codable {
+    let bundleId: String
+    let name: String
+    let timestamp: TimeInterval
+}
+
+// MARK: - Paths & Logging
+
+let defaultChromePath = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+let homeURL: URL = {
+    if let envHome = ProcessInfo.processInfo.environment["HOME"], !envHome.isEmpty {
+        return URL(fileURLWithPath: envHome)
+    }
+    return FileManager.default.homeDirectoryForCurrentUser
+}()
+let supportDirURL = homeURL.appendingPathComponent("Library/Application Support/LittleChrome")
+let configURL = supportDirURL.appendingPathComponent("profiles.json")
+let lastSourceAppURL = supportDirURL.appendingPathComponent("last-source-app.json")
+let lastBoundsURL = supportDirURL.appendingPathComponent("last-bounds.json")
+let debugLogURL = supportDirURL.appendingPathComponent("debug.log")
+let chromeLocalStateURL = homeURL.appendingPathComponent("Library/Application Support/Google/Chrome/Local State")
+
+let ignoredBundlePrefixes = [
+    "dev.sno0ow.little-chrome",
+    "com.google.Chrome"
+]
+
+func logDebug(_ message: String) {
+    try? FileManager.default.createDirectory(at: supportDirURL, withIntermediateDirectories: true)
+    let ts = ISO8601DateFormatter().string(from: Date())
+    let line = "[\(ts)] [host] \(message)\n"
+    if let existing = try? String(contentsOf: debugLogURL, encoding: .utf8) {
+        let lines = existing.split(separator: "\n", omittingEmptySubsequences: false).suffix(120)
+        let updated = lines.joined(separator: "\n") + (lines.last?.isEmpty == false ? "\n" : "") + line
+        try? updated.write(to: debugLogURL, atomically: true, encoding: .utf8)
+    } else {
+        try? line.write(to: debugLogURL, atomically: true, encoding: .utf8)
+    }
+}
+
+// MARK: - Native Messaging Framing
+
+func readExact(_ count: Int, from handle: FileHandle) -> Data? {
+    var buffer = Data()
+    buffer.reserveCapacity(count)
+    while buffer.count < count {
+        let chunk = handle.readData(ofLength: count - buffer.count)
+        if chunk.isEmpty {
+            return nil
+        }
+        buffer.append(chunk)
+    }
+    return buffer
+}
+
+func readMessage() -> [String: Any]? {
+    let stdin = FileHandle.standardInput
+    guard let lenData = readExact(4, from: stdin) else { return nil }
+    let msgLen = lenData.withUnsafeBytes { ptr -> UInt32 in
+        UInt32(littleEndian: ptr.load(as: UInt32.self))
+    }
+    guard msgLen > 0, msgLen <= 10 * 1024 * 1024 else { return nil }
+    guard let body = readExact(Int(msgLen), from: stdin) else { return nil }
+    return (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+}
+
+func sendMessage(_ payload: [String: Any]) {
+    guard let data = try? JSONSerialization.data(withJSONObject: payload, options: []) else { return }
+    var length = UInt32(data.count).littleEndian
+    let header = Data(bytes: &length, count: 4)
+    let stdout = FileHandle.standardOutput
+    stdout.write(header)
+    stdout.write(data)
+}
+
+// MARK: - Helpers
+
+func loadChromeLocalStateProfiles() -> [ProfileEntry] {
+    guard let data = try? Data(contentsOf: chromeLocalStateURL),
+          let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let profile = json["profile"] as? [String: Any],
+          let infoCache = profile["info_cache"] as? [String: [String: Any]] else {
+        return []
+    }
+    return infoCache.map { (dir, meta) -> ProfileEntry in
+        let name = (meta["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let email = (meta["user_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return ProfileEntry(
+            directory: dir,
+            name: (name?.isEmpty == false ? name! : dir),
+            email: (email?.isEmpty == false ? email : nil)
+        )
+    }.sorted { lhs, rhs in
+        if lhs.directory == "Default" { return true }
+        if rhs.directory == "Default" { return false }
+        return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+    }
+}
+
+func loadConfig() -> LittleChromeConfig {
+    if let data = try? Data(contentsOf: configURL),
+       let cfg = try? JSONDecoder().decode(LittleChromeConfig.self, from: data),
+       !cfg.profiles.isEmpty {
+        return cfg
+    }
+    return LittleChromeConfig(chromePath: defaultChromePath, profiles: loadChromeLocalStateProfiles())
+}
+
+func isValidHttpURL(_ urlString: String) -> Bool {
+    let lower = urlString.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    return lower.hasPrefix("http://") || lower.hasPrefix("https://")
+}
+
+func isAllowedSourceBundle(_ bundleId: String) -> Bool {
+    guard bundleId.count >= 2 && bundleId.count <= 180 else { return false }
+    let allowedChars = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-")
+    guard bundleId.unicodeScalars.allSatisfy({ allowedChars.contains($0) }) else { return false }
+    for prefix in ignoredBundlePrefixes {
+        if bundleId == prefix || bundleId.hasPrefix(prefix + ".") {
+            return false
+        }
+    }
+    return true
+}
+
+func readLastSourceApp(maxAge: TimeInterval) -> SourceAppRecord? {
+    guard let data = try? Data(contentsOf: lastSourceAppURL),
+          let rec = try? JSONDecoder().decode(SourceAppRecord.self, from: data),
+          isAllowedSourceBundle(rec.bundleId) else {
+        return nil
+    }
+    if maxAge > 0 && (Date().timeIntervalSince1970 - rec.timestamp) > maxAge {
+        return nil
+    }
+    return rec
+}
+
+func activateAppFast(bundleId: String) -> String {
+    let workspace = NSWorkspace.shared
+    let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId)
+    guard !running.isEmpty else {
+        return ""
+    }
+
+    let appURL = running.first?.bundleURL ?? workspace.urlForApplication(withBundleIdentifier: bundleId)
+
+    let attemptActivation = {
+        if let appURL {
+            let conf = NSWorkspace.OpenConfiguration()
+            conf.activates = true
+            conf.createsNewApplicationInstance = false
+            let sem = DispatchSemaphore(value: 0)
+            workspace.openApplication(at: appURL, configuration: conf) { _, _ in
+                sem.signal()
+            }
+            _ = sem.wait(timeout: .now() + 1.5)
+        } else {
+            running.first?.activate(options: [.activateAllWindows])
+        }
+    }
+
+    let retryDelays: [TimeInterval] = [0.0, 0.14, 0.30]
+    var front = ""
+    for (idx, delay) in retryDelays.enumerated() {
+        if delay > 0 {
+            Thread.sleep(forTimeInterval: delay)
+        }
+        attemptActivation()
+        Thread.sleep(forTimeInterval: 0.03)
+        front = workspace.frontmostApplication?.bundleIdentifier ?? ""
+        logDebug("restoreSourceApp attempt\(idx + 1) \(bundleId) front=\(front)")
+        if front == bundleId {
+            break
+        }
+    }
+    return front
+}
+
+// MARK: - Message Dispatch
+
+func handleMessage(_ msg: [String: Any]) -> [String: Any] {
+    let action = (msg["action"] as? String) ?? ""
+
+    switch action {
+    case "ping":
+        return ["ok": true, "version": "2.1.0-swift"]
+
+    case "saveLastBounds":
+        if let bounds = msg["bounds"] as? [String: Any],
+           let left = bounds["left"] as? NSNumber,
+           let top = bounds["top"] as? NSNumber,
+           let width = bounds["width"] as? NSNumber,
+           let height = bounds["height"] as? NSNumber {
+            let payload: [String: Int] = [
+                "left": left.intValue,
+                "top": top.intValue,
+                "width": width.intValue,
+                "height": height.intValue
+            ]
+            try? FileManager.default.createDirectory(at: supportDirURL, withIntermediateDirectories: true)
+            if let data = try? JSONSerialization.data(withJSONObject: payload, options: []) {
+                try? data.write(to: lastBoundsURL, options: .atomic)
+            }
+        } else {
+            try? FileManager.default.removeItem(at: lastBoundsURL)
+        }
+        return ["ok": true]
+
+    case "listProfiles":
+        let cfg = loadConfig()
+        let arr: [[String: Any]] = cfg.profiles.map { p in
+            var dict: [String: Any] = ["directory": p.directory, "name": p.name]
+            if let email = p.email { dict["email"] = email }
+            return dict
+        }
+        return ["ok": true, "profiles": arr]
+
+    case "getLastSourceApp":
+        if let rec = readLastSourceApp(maxAge: 30.0) {
+            logDebug("getLastSourceApp -> \(rec.bundleId)")
+            return [
+                "ok": true,
+                "sourceApp": [
+                    "bundleId": rec.bundleId,
+                    "name": rec.name,
+                    "timestamp": rec.timestamp
+                ]
+            ]
+        }
+        logDebug("getLastSourceApp -> nil")
+        return ["ok": true, "sourceApp": NSNull()]
+
+    case "restoreSourceApp":
+        var bundleId = ((msg["bundleId"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if bundleId.isEmpty, let rec = readLastSourceApp(maxAge: 1800.0) {
+            bundleId = rec.bundleId
+        }
+        guard isAllowedSourceBundle(bundleId) else {
+            logDebug("restoreSourceApp rejected bundleId=\(bundleId)")
+            return ["ok": false, "error": "Invalid or ignored bundleId"]
+        }
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId)
+        guard !running.isEmpty else {
+            logDebug("restoreSourceApp skipped (not running): \(bundleId)")
+            return ["ok": true, "restored": false, "reason": "not-running"]
+        }
+        let front = activateAppFast(bundleId: bundleId)
+        return ["ok": true, "restored": true, "bundleId": bundleId, "frontmost": front]
+
+    case "openInProfile":
+        let url = ((msg["url"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let profileDir = ((msg["profileDirectory"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let mode = (msg["mode"] as? String) ?? "popup"
+
+        guard isValidHttpURL(url) else {
+            return ["ok": false, "error": "Only http/https URLs are supported."]
+        }
+        guard !profileDir.isEmpty else {
+            return ["ok": false, "error": "Missing profileDirectory."]
+        }
+
+        let cfg = loadConfig()
+        let allowedDirs = Set(cfg.profiles.map { $0.directory } + loadChromeLocalStateProfiles().map { $0.directory })
+        if !allowedDirs.isEmpty && !allowedDirs.contains(profileDir) {
+            return ["ok": false, "error": "Unknown Chrome profile: \(profileDir)"]
+        }
+
+        let chromePath = cfg.chromePath ?? defaultChromePath
+        guard FileManager.default.isExecutableFile(atPath: chromePath) else {
+            return ["ok": false, "error": "Chrome binary not found at \(chromePath)"]
+        }
+
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: chromePath)
+        proc.arguments = (mode == "normal")
+            ? ["--profile-directory=\(profileDir)", url]
+            : ["--profile-directory=\(profileDir)", "--app=\(url)"]
+        proc.standardInput = FileHandle(forReadingAtPath: "/dev/null")
+        proc.standardOutput = FileHandle(forWritingAtPath: "/dev/null")
+        proc.standardError = FileHandle(forWritingAtPath: "/dev/null")
+        do {
+            try proc.run()
+        } catch {
+            return ["ok": false, "error": "\(error)"]
+        }
+        logDebug("openInProfile profile=\(profileDir) mode=\(mode)")
+        return ["ok": true]
+
+    default:
+        return ["ok": false, "error": "Unknown action: \(action)"]
+    }
+}
+
+// MARK: - Main Loop
+
+// Pre-warm NSWorkspace while waiting on stdin so restoreSourceApp executes in <2ms
+_ = NSWorkspace.shared
+
+while let msg = readMessage() {
+    let resp = handleMessage(msg)
+    sendMessage(resp)
+}

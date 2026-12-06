@@ -1,0 +1,63 @@
+{
+  "manifest_version": 3,
+  "name": "Little Chrome",
+  "version": "1.0.0",
+  "description": "Little Arc-style floating bar, profile switcher, and main-window tab promotion for Chrome popup/app windows.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzryoLK1X6tT5it9YE1mZmLA2m1cIOOi1diXc45Tpsx7mSvJP8ezqoNdrYc8I/v+3AcVOpaIMVUjZnYqd0obMHg8/f3rSubF4U00sSmF0EhSkFSWbiHyH1eendLyolLM0J8Iz1NDof2cpeTm0b3VP9o6+yWNqp56ZJ+kIeUPnoMeXITe6uXWkaSREmbyX5iCD/g9e41Y2lLplCloTUGK4GIZBqrhg38Cf/JiWh0aPBujNJn60MyzW0bkgOchMKYeTQ/NgGEUo574AZtuyIqZgBQ/AOKnvKpLF4I2MM9TnpDN0ZuhQ7d144Y01gUvQzHjSX4spadZUantbkYVdB9zU4QIDAQAB",
+  "permissions": [
+    "tabs",
+    "storage",
+    "webNavigation",
+    "nativeMessaging"
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Little Chrome Settings",
+    "default_popup": "options.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": false
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "commands": {
+    "open-in-chrome": {
+      "suggested_key": {
+        "default": "Alt+Shift+O",
+        "mac": "Command+Shift+O"
+      },
+      "description": "Open current Little Chrome page in a new tab of the main Chrome window"
+    },
+    "close-little-chrome": {
+      "suggested_key": {
+        "default": "Alt+Shift+W",
+        "mac": "Command+Shift+W"
+      },
+      "description": "Close Little Chrome popup cleanly and return to the previous app"
+    }
+  }
+}
