@@ -210,11 +210,15 @@
   </div>
 
   <div class="card">
-    <label class="field-label" for="bar-position">Floating bar position</label>
+    <label class="field-label" for="bar-position">Floating bar position (or drag bar anywhere)</label>
     <select id="bar-position">
       <option value="top-right">Top right (default)</option>
       <option value="top-center">Top center</option>
     </select>
+    <div class="row" style="margin-top: 6px;">
+      <div class="hint" id="bar-pos-info" style="margin-top: 0;">Using preset position</div>
+      <button class="btn" id="reset-bar-pos" type="button" style="padding: 3px 8px; font-size: 11px;">Reset</button>
+    </div>
   </div>
 
   <div class="card">

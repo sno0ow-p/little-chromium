@@ -8,6 +8,7 @@ const DEFAULT_SETTINGS = {
   windowHeight: 780,
   lastBounds: null,
   barPosition: "top-right",
+  barCustomPos: null,
   profileLabel: "",
   excludedHosts: []
 };
@@ -549,6 +550,40 @@ async function applyPopupGeometry(win, settings, existingCount) {
   }, 220);
 }
 
+async function notifyUnmountLittleBar(tabId) {
+  if (typeof tabId !== "number") return;
+  try {
+    await chrome.tabs.sendMessage(tabId, { type: "unmountLittleBar" });
+  } catch {
+    // Ignore if content script is not loaded on this tab
+  }
+}
+
+chrome.tabs.onAttached.addListener(async (tabId, attachInfo) => {
+  if (!attachInfo || typeof attachInfo.newWindowId !== "number") return;
+  try {
+    const win = await chrome.windows.get(attachInfo.newWindowId);
+    if (win && win.type === "normal") {
+      await notifyUnmountLittleBar(tabId);
+      setTimeout(() => notifyUnmountLittleBar(tabId), 150);
+    }
+  } catch {
+    // Ignore
+  }
+});
+
+chrome.tabs.onActivated.addListener(async (activeInfo) => {
+  if (!activeInfo || typeof activeInfo.windowId !== "number") return;
+  try {
+    const win = await chrome.windows.get(activeInfo.windowId);
+    if (win && win.type === "normal") {
+      await notifyUnmountLittleBar(activeInfo.tabId);
+    }
+  } catch {
+    // Ignore
+  }
+});
+
 // MARK: - Promote Little Chrome Tab to Main Chrome Window
 
 async function findTargetNormalWindow(state) {
@@ -627,6 +662,9 @@ async function promoteTabToMainChrome(tab) {
   const state = await getSessionState();
   const targetNormalWin = await findTargetNormalWindow(state);
 
+  // Unmount floating bar BEFORE reparenting (while tab message channel is guaranteed attached)
+  await notifyUnmountLittleBar(tab.id);
+
   // Clear tracking BEFORE removing/moving so windows.onRemoved does NOT jump back to Slack
   await clearLittleWindowTracking(tab.windowId);
 
@@ -641,6 +679,8 @@ async function promoteTabToMainChrome(tab) {
         state.lastFocusedNormalWindowId = created.id;
         await saveSessionState(state);
       }
+      await notifyUnmountLittleBar(tab.id);
+      setTimeout(() => notifyUnmountLittleBar(tab.id), 150);
       return { ok: true, method: "adopt-new-normal" };
     } catch {
       const created = await chrome.windows.create({
@@ -666,6 +706,8 @@ async function promoteTabToMainChrome(tab) {
     await chrome.tabs.move(tab.id, { windowId: targetNormalWin.id, index: -1 });
     await chrome.tabs.update(tab.id, { active: true });
     await chrome.windows.update(targetNormalWin.id, { focused: true });
+    await notifyUnmountLittleBar(tab.id);
+    setTimeout(() => notifyUnmountLittleBar(tab.id), 150);
     return { ok: true, method: "direct-move" };
   } catch {
     // Expected if Chrome restricts cross-type tabs.move
@@ -683,6 +725,8 @@ async function promoteTabToMainChrome(tab) {
     await chrome.tabs.move(tab.id, { windowId: targetNormalWin.id, index: -1 });
     await chrome.tabs.update(tab.id, { active: true });
     await chrome.windows.update(targetNormalWin.id, { focused: true });
+    await notifyUnmountLittleBar(tab.id);
+    setTimeout(() => notifyUnmountLittleBar(tab.id), 150);
     return { ok: true, method: "two-step-reparent" };
   } catch {
     if (tempWinId !== null) {
@@ -784,6 +828,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 async function handleMessage(message, sender) {
   switch (message?.type) {
+    case "isStillLittleWindow": {
+      const tab = sender?.tab;
+      if (!tab || typeof tab.windowId !== "number") {
+        return { active: false };
+      }
+      try {
+        const win = await chrome.windows.get(tab.windowId);
+        return { active: Boolean(win && isStandaloneWindowType(win.type)) };
+      } catch {
+        return { active: false };
+      }
+    }
+
     case "checkLittleWindow": {
       const tab = sender?.tab;
       if (!tab || typeof tab.windowId !== "number") {

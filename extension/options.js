@@ -6,6 +6,7 @@ const DEFAULT_SETTINGS = {
   windowHeight: 780,
   lastBounds: null,
   barPosition: "top-right",
+  barCustomPos: null,
   profileLabel: "",
   excludedHosts: []
 };
@@ -20,6 +21,8 @@ const elSizeInputs = document.getElementById("size-inputs");
 const elWinWidth = document.getElementById("win-width");
 const elWinHeight = document.getElementById("win-height");
 const elBarPosition = document.getElementById("bar-position");
+const elBarPosInfo = document.getElementById("bar-pos-info");
+const elResetBarPos = document.getElementById("reset-bar-pos");
 const elOpenShortcuts = document.getElementById("open-shortcuts");
 const elExcludedList = document.getElementById("excluded-list");
 const elExcludedEmpty = document.getElementById("excluded-empty");
@@ -49,6 +52,18 @@ function renderSavedBounds(bounds) {
     elSavedBoundsInfo.textContent = "Not set (move/resize any popup to save)";
     elResetBounds.disabled = true;
     elResetBounds.style.opacity = "0.45";
+  }
+}
+
+function renderBarPos(customPos) {
+  if (customPos && typeof customPos.offsetX === "number") {
+    elBarPosInfo.textContent = `Custom (${customPos.anchorY}-${customPos.anchorX}: ${customPos.offsetX}px, ${customPos.offsetY}px)`;
+    elResetBarPos.disabled = false;
+    elResetBarPos.style.opacity = "1";
+  } else {
+    elBarPosInfo.textContent = "Using preset (drag the floating bar to move)";
+    elResetBarPos.disabled = true;
+    elResetBarPos.style.opacity = "0.45";
   }
 }
 
@@ -91,6 +106,7 @@ async function loadAll() {
   elWinHeight.value = settings.windowHeight || DEFAULT_SETTINGS.windowHeight;
   elSizeInputs.style.opacity = elAutoResize.checked ? "1" : "0.45";
   elBarPosition.value = settings.barPosition || "top-right";
+  renderBarPos(settings.barCustomPos);
   renderExcludedHosts(settings.excludedHosts);
 
   const status = await chrome.runtime.sendMessage({ type: "nativeStatus" });
@@ -135,8 +151,14 @@ elWinHeight.addEventListener("change", () => {
   savePartial({ windowHeight: v });
 });
 
-elBarPosition.addEventListener("change", () => {
-  savePartial({ barPosition: elBarPosition.value });
+elBarPosition.addEventListener("change", async () => {
+  await savePartial({ barPosition: elBarPosition.value, barCustomPos: null });
+  renderBarPos(null);
+});
+
+elResetBarPos.addEventListener("click", async () => {
+  await savePartial({ barCustomPos: null });
+  renderBarPos(null);
 });
 
 elOpenShortcuts.addEventListener("click", () => {
