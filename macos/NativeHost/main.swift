@@ -43,7 +43,9 @@ let ignoredBundlePrefixes = [
 
 func logDebug(_ message: String) {
     try? FileManager.default.createDirectory(at: supportDirURL, withIntermediateDirectories: true)
-    let ts = ISO8601DateFormatter().string(from: Date())
+    let fmt = ISO8601DateFormatter()
+    fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    let ts = fmt.string(from: Date())
     let line = "[\(ts)] [host] \(message)\n"
     if let existing = try? String(contentsOf: debugLogURL, encoding: .utf8) {
         let lines = existing.split(separator: "\n", omittingEmptySubsequences: false).suffix(120)
@@ -286,20 +288,20 @@ func handleMessage(_ msg: [String: Any]) -> [String: Any] {
             return ["ok": false, "error": "Chrome binary not found at \(chromePath)"]
         }
 
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: chromePath)
-        proc.arguments = (mode == "normal")
+        let args: [String] = (mode == "normal")
             ? ["--profile-directory=\(profileDir)", url]
             : ["--profile-directory=\(profileDir)", "--app=\(url)"]
-        proc.standardInput = FileHandle(forReadingAtPath: "/dev/null")
-        proc.standardOutput = FileHandle(forWritingAtPath: "/dev/null")
-        proc.standardError = FileHandle(forWritingAtPath: "/dev/null")
-        do {
-            try proc.run()
-        } catch {
-            return ["ok": false, "error": "\(error)"]
+
+        let result = ChromeIPC.open(
+            chromePath: chromePath,
+            argumentsList: [args],
+            homeURL: homeURL
+        )
+        if let err = result.spawnError {
+            return ["ok": false, "error": err]
         }
-        logDebug("openInProfile profile=\(profileDir) mode=\(mode)")
+        let fallbackInfo = result.fallbackReason.map { " fallback=\($0)" } ?? ""
+        logDebug("openInProfile method=\(result.method.rawValue) ms=\(result.elapsedMs)\(fallbackInfo) profile=\(profileDir) mode=\(mode)")
         return ["ok": true]
 
     default:

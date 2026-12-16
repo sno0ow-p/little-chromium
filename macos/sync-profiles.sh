@@ -8,6 +8,7 @@ LAUNCHER_SRC="$SCRIPT_DIR/Launcher/main.swift"
 PLIST_TEMPLATE="$SCRIPT_DIR/Launcher/Info.plist.template"
 ICON_SRC="$SCRIPT_DIR/Assets/generate-icon.swift"
 NATIVE_HOST_SRC="$SCRIPT_DIR/NativeHost/main.swift"
+CHROME_IPC_SRC="$SCRIPT_DIR/Shared/ChromeIPC.swift"
 
 APP_DIR="/Applications"
 CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -296,7 +297,7 @@ MODULE_CACHE="/tmp/little-chrome-swift-module-cache"
 mkdir -p "$MODULE_CACHE"
 
 echo "1/4. Compiling macOS launcher and icon generator..."
-swiftc -module-cache-path "$MODULE_CACHE" -O -framework AppKit "$LAUNCHER_SRC" -o "$BUILD_TMP/LittleChrome"
+swiftc -module-cache-path "$MODULE_CACHE" -O -framework AppKit "$LAUNCHER_SRC" "$CHROME_IPC_SRC" -o "$BUILD_TMP/LittleChrome"
 swiftc -module-cache-path "$MODULE_CACHE" -O -framework AppKit "$ICON_SRC" -o "$BUILD_TMP/generate-icon"
 
 # Helper to build a single .app bundle
@@ -344,6 +345,7 @@ PY
   mkdir -p "$APP_DIR"
   rm -rf "$target_app"
   mv "$staging_app" "$target_app"
+  pkill -f "$target_app/Contents/MacOS/LittleChrome" >/dev/null 2>&1 || true
 
   if [[ -x "$LSREGISTER" ]]; then
     "$LSREGISTER" -f "$target_app" >/dev/null 2>&1 || true
@@ -406,7 +408,7 @@ fi
 # Register Native Messaging Host (compiled native Swift binary for instant response)
 if [[ "$SKIP_NATIVE_HOST" == false ]]; then
   echo "4/4. Compiling and registering Chrome Native Messaging Host..."
-  swiftc -module-cache-path "$MODULE_CACHE" -O -framework AppKit "$NATIVE_HOST_SRC" -o "$BUILD_TMP/native-host"
+  swiftc -module-cache-path "$MODULE_CACHE" -O -framework AppKit "$NATIVE_HOST_SRC" "$CHROME_IPC_SRC" -o "$BUILD_TMP/native-host"
   codesign --force --sign - "$BUILD_TMP/native-host" >/dev/null 2>&1
   mv "$BUILD_TMP/native-host" "$NATIVE_HOST_WRAPPER"
   chmod +x "$NATIVE_HOST_WRAPPER"

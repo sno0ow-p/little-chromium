@@ -65,7 +65,9 @@ enum ChromeLauncher {
 
     static func log(_ message: String) {
         try? FileManager.default.createDirectory(at: supportDirURL, withIntermediateDirectories: true)
-        let ts = ISO8601DateFormatter().string(from: Date())
+        let fmt = ISO8601DateFormatter()
+        fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let ts = fmt.string(from: Date())
         let line = "[\(ts)] [launcher] \(message)\n"
         if let existing = try? String(contentsOf: debugLogURL, encoding: .utf8) {
             let lines = existing.split(separator: "\n", omittingEmptySubsequences: false).suffix(120)
@@ -193,23 +195,18 @@ enum ChromeLauncher {
         return b
     }
 
+    @MainActor
     static func open(urls: [URL], profileDirectory: String, openInNormalWindow: Bool, chromePath: String? = nil) {
         let executablePath = chromePath ?? loadConfig().chromePath ?? defaultChromePath
-        let executableURL = URL(fileURLWithPath: executablePath)
         guard FileManager.default.isExecutableFile(atPath: executablePath) else {
             log("Chrome binary not executable at \(executablePath)")
             return
         }
 
-        let nullInput = FileHandle(forReadingAtPath: "/dev/null")
-        let nullOutput = FileHandle(forWritingAtPath: "/dev/null")
         let savedBounds = openInNormalWindow ? nil : loadLastBounds()
-
-        for url in urls {
-            let process = Process()
-            process.executableURL = executableURL
+        let argumentsList: [[String]] = urls.map { url in
             if openInNormalWindow {
-                process.arguments = [
+                return [
                     "--profile-directory=\(profileDirectory)",
                     url.absoluteString
                 ]
@@ -222,14 +219,21 @@ enum ChromeLauncher {
                     args.append("--window-position=\(b.left),\(b.top)")
                     args.append("--window-size=\(b.width),\(b.height)")
                 }
-                process.arguments = args
+                return args
             }
-            process.standardInput = nullInput
-            process.standardOutput = nullOutput
-            process.standardError = nullOutput
-            try? process.run()
         }
-        log("Launched Chrome profile=\(profileDirectory) normal=\(openInNormalWindow) count=\(urls.count)")
+
+        let result = ChromeIPC.open(
+            chromePath: executablePath,
+            argumentsList: argumentsList,
+            onChromeRunning: { runningChrome in
+                if #available(macOS 14.0, *) {
+                    NSApp.yieldActivation(to: runningChrome)
+                }
+            }
+        )
+        let fallbackInfo = result.fallbackReason.map { " fallback=\($0)" } ?? ""
+        log("Launched Chrome method=\(result.method.rawValue) ms=\(result.elapsedMs)\(fallbackInfo) profile=\(profileDirectory) normal=\(openInNormalWindow) count=\(urls.count)")
     }
 }
 
