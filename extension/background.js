@@ -1003,6 +1003,7 @@ async function handleMessage(message, sender) {
       const list = ping.ok ? await sendNativeMessage({ action: "listProfiles" }) : { ok: false, profiles: [] };
       return {
         connected: Boolean(ping.ok),
+        browser: ping.ok ? (ping.browser || null) : null,
         error: ping.ok ? null : ping.error,
         profiles: list.ok && Array.isArray(list.profiles) ? list.profiles : [],
         extensionId: chrome.runtime.id

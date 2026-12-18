@@ -22,31 +22,67 @@ struct SourceAppRecord: Codable {
 
 // MARK: - Paths & Logging
 
-let defaultBrowserPath = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+let browserTarget: BrowserTarget = {
+    let args = Array(CommandLine.arguments.dropFirst())
+    var idx = 0
+    while idx < args.count {
+        let arg = args[idx]
+        if arg == "--browser", idx + 1 < args.count {
+            if let resolved = BrowserTarget.resolve(identifier: args[idx + 1]) {
+                return resolved
+            }
+            idx += 2
+            continue
+        }
+        if arg.hasPrefix("--browser=") {
+            let value = String(arg.dropFirst("--browser=".count))
+            if let resolved = BrowserTarget.resolve(identifier: value) {
+                return resolved
+            }
+        }
+        idx += 1
+    }
+
+    if let envBrowser = ProcessInfo.processInfo.environment["LITTLE_CHROMIUM_BROWSER"],
+       let resolved = BrowserTarget.resolve(identifier: envBrowser) {
+        return resolved
+    }
+
+    if let argv0 = CommandLine.arguments.first, !argv0.isEmpty {
+        let parentDir = URL(fileURLWithPath: argv0)
+            .standardizedFileURL
+            .deletingLastPathComponent()
+            .lastPathComponent
+        if let resolved = BrowserTarget.resolve(identifier: parentDir) {
+            return resolved
+        }
+    }
+
+    return .chrome
+}()
+
+let defaultBrowserPath = browserTarget.defaultExecutablePath
 let homeURL: URL = {
     if let envHome = ProcessInfo.processInfo.environment["HOME"], !envHome.isEmpty {
         return URL(fileURLWithPath: envHome)
     }
     return FileManager.default.homeDirectoryForCurrentUser
 }()
-let supportDirURL = homeURL.appendingPathComponent("Library/Application Support/LittleChromium")
+let supportDirURL = browserTarget.supportDirURL(homeURL: homeURL)
 let configURL = supportDirURL.appendingPathComponent("profiles.json")
 let lastSourceAppURL = supportDirURL.appendingPathComponent("last-source-app.json")
 let lastBoundsURL = supportDirURL.appendingPathComponent("last-bounds.json")
 let debugLogURL = supportDirURL.appendingPathComponent("debug.log")
-let browserLocalStateURL = homeURL.appendingPathComponent("Library/Application Support/Google/Chrome/Local State")
+let browserLocalStateURL = browserTarget.localStateURL(homeURL: homeURL)
 
-let ignoredBundlePrefixes = [
-    "dev.sno0ow.little-chromium",
-    "com.google.Chrome"
-]
+let ignoredBundlePrefixes = BrowserTarget.ignoredSourceBundlePrefixes
 
 func logDebug(_ message: String) {
     try? FileManager.default.createDirectory(at: supportDirURL, withIntermediateDirectories: true)
     let fmt = ISO8601DateFormatter()
     fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     let ts = fmt.string(from: Date())
-    let line = "[\(ts)] [host] \(message)\n"
+    let line = "[\(ts)] [host:\(browserTarget.rawValue)] \(message)\n"
     if let existing = try? String(contentsOf: debugLogURL, encoding: .utf8) {
         let lines = existing.split(separator: "\n", omittingEmptySubsequences: false).suffix(120)
         let updated = lines.joined(separator: "\n") + (lines.last?.isEmpty == false ? "\n" : "") + line
@@ -93,14 +129,18 @@ func sendMessage(_ payload: [String: Any]) {
 
 // MARK: - Helpers
 
-func loadBrowserLocalStateProfiles() -> [ProfileEntry] {
-    guard let data = try? Data(contentsOf: browserLocalStateURL),
+func loadBrowserLocalStateProfiles(browserPath: String? = nil) -> [ProfileEntry] {
+    let localStateURL = browserTarget.localStateURL(homeURL: homeURL, browserPath: browserPath)
+    guard let data = try? Data(contentsOf: localStateURL),
           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
           let profile = json["profile"] as? [String: Any],
           let infoCache = profile["info_cache"] as? [String: [String: Any]] else {
         return []
     }
-    return infoCache.map { (dir, meta) -> ProfileEntry in
+    return infoCache.compactMap { (dir, meta) -> ProfileEntry? in
+        if BrowserTarget.isExcludedProfile(directory: dir, metadata: meta) {
+            return nil
+        }
         let name = (meta["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         let email = (meta["user_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         return ProfileEntry(
@@ -117,9 +157,16 @@ func loadBrowserLocalStateProfiles() -> [ProfileEntry] {
 
 func loadConfig() -> LittleChromiumConfig {
     if let data = try? Data(contentsOf: configURL),
-       let cfg = try? JSONDecoder().decode(LittleChromiumConfig.self, from: data),
-       !cfg.profiles.isEmpty {
-        return cfg
+       let cfg = try? JSONDecoder().decode(LittleChromiumConfig.self, from: data) {
+        let filtered = cfg.profiles.filter {
+            !BrowserTarget.isExcludedProfile(directory: $0.directory, metadata: [:])
+        }
+        if !filtered.isEmpty {
+            return LittleChromiumConfig(
+                browserPath: cfg.browserPath ?? defaultBrowserPath,
+                profiles: filtered
+            )
+        }
     }
     return LittleChromiumConfig(browserPath: defaultBrowserPath, profiles: loadBrowserLocalStateProfiles())
 }
@@ -201,7 +248,7 @@ func handleMessage(_ msg: [String: Any]) -> [String: Any] {
 
     switch action {
     case "ping":
-        return ["ok": true, "version": "2.1.0-swift"]
+        return ["ok": true, "version": "2.2.0-swift", "browser": browserTarget.rawValue]
 
     case "saveLastBounds":
         if let bounds = msg["bounds"] as? [String: Any],
@@ -278,7 +325,7 @@ func handleMessage(_ msg: [String: Any]) -> [String: Any] {
         }
 
         let cfg = loadConfig()
-        let allowedDirs = Set(cfg.profiles.map { $0.directory } + loadBrowserLocalStateProfiles().map { $0.directory })
+        let allowedDirs = Set(cfg.profiles.map { $0.directory } + loadBrowserLocalStateProfiles(browserPath: cfg.browserPath).map { $0.directory })
         if !allowedDirs.isEmpty && !allowedDirs.contains(profileDir) {
             return ["ok": false, "error": "Unknown browser profile: \(profileDir)"]
         }

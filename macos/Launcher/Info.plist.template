@@ -30,6 +30,12 @@
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>LittleChromiumBrowser</key>
+    <string>__BROWSER__</string>
+    <key>LittleChromiumBrowserPath</key>
+    <string>__BROWSER_PATH__</string>
+    <key>LittleChromiumSupportDir</key>
+    <string>__SUPPORT_DIR__</string>
     <key>LittleChromiumMode</key>
     <string>__MODE__</string>
     <key>LittleChromiumProfileDirectory</key>

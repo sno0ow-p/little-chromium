@@ -16,18 +16,21 @@ struct ChromiumLaunchResult {
 
 enum ChromiumIPC {
     static func userDataDirectory(forBrowserPath browserPath: String, homeURL: URL) -> URL? {
-        let appSupport = homeURL.appendingPathComponent("Library/Application Support/Google")
+        let appSupport = homeURL.appendingPathComponent("Library/Application Support")
         if browserPath.contains("/Google Chrome.app/") {
-            return appSupport.appendingPathComponent("Chrome")
+            return appSupport.appendingPathComponent("Google/Chrome")
         }
         if browserPath.contains("/Google Chrome Beta.app/") {
-            return appSupport.appendingPathComponent("Chrome Beta")
+            return appSupport.appendingPathComponent("Google/Chrome Beta")
         }
         if browserPath.contains("/Google Chrome Canary.app/") {
-            return appSupport.appendingPathComponent("Chrome Canary")
+            return appSupport.appendingPathComponent("Google/Chrome Canary")
         }
         if browserPath.contains("/Google Chrome Dev.app/") {
-            return appSupport.appendingPathComponent("Chrome Dev")
+            return appSupport.appendingPathComponent("Google/Chrome Dev")
+        }
+        if browserPath.contains("/ego lite.app/") {
+            return appSupport.appendingPathComponent("Citro Labs/ego lite")
         }
         return nil
     }

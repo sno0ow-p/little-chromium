@@ -114,6 +114,7 @@ async function loadAll() {
     const count = status.profiles ? status.profiles.length : 0;
     elStatus.textContent = `Host connected (${count})`;
     elStatus.className = "status-badge ok";
+    elStatus.title = status.browser ? `Connected browser: ${status.browser}` : "";
   } else {
     elStatus.textContent = "Host disconnected";
     elStatus.className = "status-badge warn";

@@ -31,15 +31,48 @@ struct WindowBounds: Codable {
 // MARK: - Config, Source App Capture & Browser Launching
 
 enum BrowserLauncher {
-    static let defaultBrowserPath = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-    static let ignoredSourceBundlePrefixes = [
-        "dev.sno0ow.little-chromium",
-        "com.google.Chrome"
-    ]
+    static let browserTarget: BrowserTarget = {
+        let info = Bundle.main.infoDictionary
+        if let id = info?["LittleChromiumBrowser"] as? String,
+           let resolved = BrowserTarget.resolve(identifier: id) {
+            return resolved
+        }
+        if let path = info?["LittleChromiumBrowserPath"] as? String,
+           let resolved = BrowserTarget.resolve(fromExecutablePath: path) {
+            return resolved
+        }
+        return .chrome
+    }()
+
+    static let configuredBrowserPath: String? = {
+        guard let raw = Bundle.main.infoDictionary?["LittleChromiumBrowserPath"] as? String else {
+            return nil
+        }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }()
+
+    static var defaultBrowserPath: String {
+        configuredBrowserPath ?? browserTarget.defaultExecutablePath
+    }
+
+    static let ignoredSourceBundlePrefixes = BrowserTarget.ignoredSourceBundlePrefixes
 
     static var supportDirURL: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/LittleChromium")
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        if let custom = Bundle.main.infoDictionary?["LittleChromiumSupportDir"] as? String {
+            let trimmed = custom.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                if trimmed.hasPrefix("/") {
+                    return URL(fileURLWithPath: trimmed)
+                }
+                if trimmed.hasPrefix("~/") {
+                    return home.appendingPathComponent(String(trimmed.dropFirst(2)))
+                }
+                return home.appendingPathComponent("Library/Application Support").appendingPathComponent(trimmed)
+            }
+        }
+        return browserTarget.supportDirURL(homeURL: home)
     }
 
     static var configURL: URL {
@@ -59,8 +92,10 @@ enum BrowserLauncher {
     }
 
     static var browserLocalStateURL: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/Google/Chrome/Local State")
+        browserTarget.localStateURL(
+            homeURL: FileManager.default.homeDirectoryForCurrentUser,
+            browserPath: configuredBrowserPath
+        )
     }
 
     static func log(_ message: String) {
@@ -68,7 +103,7 @@ enum BrowserLauncher {
         let fmt = ISO8601DateFormatter()
         fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let ts = fmt.string(from: Date())
-        let line = "[\(ts)] [launcher] \(message)\n"
+        let line = "[\(ts)] [launcher:\(browserTarget.rawValue)] \(message)\n"
         if let existing = try? String(contentsOf: debugLogURL, encoding: .utf8) {
             let lines = existing.split(separator: "\n", omittingEmptySubsequences: false).suffix(120)
             let updated = lines.joined(separator: "\n") + (lines.last?.isEmpty == false ? "\n" : "") + line
@@ -80,9 +115,16 @@ enum BrowserLauncher {
 
     static func loadConfig() -> LittleChromiumConfig {
         if let data = try? Data(contentsOf: configURL),
-           let cfg = try? JSONDecoder().decode(LittleChromiumConfig.self, from: data),
-           !cfg.profiles.isEmpty {
-            return cfg
+           let cfg = try? JSONDecoder().decode(LittleChromiumConfig.self, from: data) {
+            let filtered = cfg.profiles.filter {
+                !BrowserTarget.isExcludedProfile(directory: $0.directory, metadata: [:])
+            }
+            if !filtered.isEmpty {
+                return LittleChromiumConfig(
+                    browserPath: cfg.browserPath ?? defaultBrowserPath,
+                    profiles: filtered
+                )
+            }
         }
         return LittleChromiumConfig(browserPath: defaultBrowserPath, profiles: loadAllBrowserProfiles())
     }
@@ -95,7 +137,10 @@ enum BrowserLauncher {
             return [ProfileEntry(directory: "Default", name: "Default", email: nil)]
         }
 
-        let entries = infoCache.map { (dir, meta) -> ProfileEntry in
+        let entries = infoCache.compactMap { (dir, meta) -> ProfileEntry? in
+            if BrowserTarget.isExcludedProfile(directory: dir, metadata: meta) {
+                return nil
+            }
             let name = (meta["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
             let email = (meta["user_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
             return ProfileEntry(
