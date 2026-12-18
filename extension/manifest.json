@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Little Chrome",
+  "name": "Little Chromium",
   "version": "1.0.0",
-  "description": "Little Arc-style floating bar, profile switcher, and main-window tab promotion for Chrome popup/app windows.",
+  "description": "Little Arc-style floating bar, profile switcher, and main-window tab promotion for Chromium popup/app windows.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzryoLK1X6tT5it9YE1mZmLA2m1cIOOi1diXc45Tpsx7mSvJP8ezqoNdrYc8I/v+3AcVOpaIMVUjZnYqd0obMHg8/f3rSubF4U00sSmF0EhSkFSWbiHyH1eendLyolLM0J8Iz1NDof2cpeTm0b3VP9o6+yWNqp56ZJ+kIeUPnoMeXITe6uXWkaSREmbyX5iCD/g9e41Y2lLplCloTUGK4GIZBqrhg38Cf/JiWh0aPBujNJn60MyzW0bkgOchMKYeTQ/NgGEUo574AZtuyIqZgBQ/AOKnvKpLF4I2MM9TnpDN0ZuhQ7d144Y01gUvQzHjSX4spadZUantbkYVdB9zU4QIDAQAB",
   "permissions": [
     "tabs",
@@ -16,7 +16,7 @@
     "128": "icons/icon128.png"
   },
   "action": {
-    "default_title": "Little Chrome Settings",
+    "default_title": "Little Chromium Settings",
     "default_popup": "options.html",
     "default_icon": {
       "16": "icons/icon16.png",
@@ -45,19 +45,19 @@
     }
   ],
   "commands": {
-    "open-in-chrome": {
+    "open-in-browser": {
       "suggested_key": {
         "default": "Alt+Shift+O",
         "mac": "Command+Shift+O"
       },
-      "description": "Open current Little Chrome page in a new tab of the main Chrome window"
+      "description": "Open current Little Chromium page in a new tab of the main browser window"
     },
-    "close-little-chrome": {
+    "close-little-chromium": {
       "suggested_key": {
         "default": "Alt+Shift+W",
         "mac": "Command+Shift+W"
       },
-      "description": "Close Little Chrome popup cleanly and return to the previous app"
+      "description": "Close Little Chromium popup cleanly and return to the previous app"
     }
   }
 }

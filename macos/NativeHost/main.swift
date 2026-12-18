@@ -9,8 +9,8 @@ struct ProfileEntry: Codable {
     let email: String?
 }
 
-struct LittleChromeConfig: Codable {
-    let chromePath: String?
+struct LittleChromiumConfig: Codable {
+    let browserPath: String?
     let profiles: [ProfileEntry]
 }
 
@@ -22,22 +22,22 @@ struct SourceAppRecord: Codable {
 
 // MARK: - Paths & Logging
 
-let defaultChromePath = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+let defaultBrowserPath = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 let homeURL: URL = {
     if let envHome = ProcessInfo.processInfo.environment["HOME"], !envHome.isEmpty {
         return URL(fileURLWithPath: envHome)
     }
     return FileManager.default.homeDirectoryForCurrentUser
 }()
-let supportDirURL = homeURL.appendingPathComponent("Library/Application Support/LittleChrome")
+let supportDirURL = homeURL.appendingPathComponent("Library/Application Support/LittleChromium")
 let configURL = supportDirURL.appendingPathComponent("profiles.json")
 let lastSourceAppURL = supportDirURL.appendingPathComponent("last-source-app.json")
 let lastBoundsURL = supportDirURL.appendingPathComponent("last-bounds.json")
 let debugLogURL = supportDirURL.appendingPathComponent("debug.log")
-let chromeLocalStateURL = homeURL.appendingPathComponent("Library/Application Support/Google/Chrome/Local State")
+let browserLocalStateURL = homeURL.appendingPathComponent("Library/Application Support/Google/Chrome/Local State")
 
 let ignoredBundlePrefixes = [
-    "dev.sno0ow.little-chrome",
+    "dev.sno0ow.little-chromium",
     "com.google.Chrome"
 ]
 
@@ -93,8 +93,8 @@ func sendMessage(_ payload: [String: Any]) {
 
 // MARK: - Helpers
 
-func loadChromeLocalStateProfiles() -> [ProfileEntry] {
-    guard let data = try? Data(contentsOf: chromeLocalStateURL),
+func loadBrowserLocalStateProfiles() -> [ProfileEntry] {
+    guard let data = try? Data(contentsOf: browserLocalStateURL),
           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
           let profile = json["profile"] as? [String: Any],
           let infoCache = profile["info_cache"] as? [String: [String: Any]] else {
@@ -115,13 +115,13 @@ func loadChromeLocalStateProfiles() -> [ProfileEntry] {
     }
 }
 
-func loadConfig() -> LittleChromeConfig {
+func loadConfig() -> LittleChromiumConfig {
     if let data = try? Data(contentsOf: configURL),
-       let cfg = try? JSONDecoder().decode(LittleChromeConfig.self, from: data),
+       let cfg = try? JSONDecoder().decode(LittleChromiumConfig.self, from: data),
        !cfg.profiles.isEmpty {
         return cfg
     }
-    return LittleChromeConfig(chromePath: defaultChromePath, profiles: loadChromeLocalStateProfiles())
+    return LittleChromiumConfig(browserPath: defaultBrowserPath, profiles: loadBrowserLocalStateProfiles())
 }
 
 func isValidHttpURL(_ urlString: String) -> Bool {
@@ -278,22 +278,22 @@ func handleMessage(_ msg: [String: Any]) -> [String: Any] {
         }
 
         let cfg = loadConfig()
-        let allowedDirs = Set(cfg.profiles.map { $0.directory } + loadChromeLocalStateProfiles().map { $0.directory })
+        let allowedDirs = Set(cfg.profiles.map { $0.directory } + loadBrowserLocalStateProfiles().map { $0.directory })
         if !allowedDirs.isEmpty && !allowedDirs.contains(profileDir) {
-            return ["ok": false, "error": "Unknown Chrome profile: \(profileDir)"]
+            return ["ok": false, "error": "Unknown browser profile: \(profileDir)"]
         }
 
-        let chromePath = cfg.chromePath ?? defaultChromePath
-        guard FileManager.default.isExecutableFile(atPath: chromePath) else {
-            return ["ok": false, "error": "Chrome binary not found at \(chromePath)"]
+        let browserPath = cfg.browserPath ?? defaultBrowserPath
+        guard FileManager.default.isExecutableFile(atPath: browserPath) else {
+            return ["ok": false, "error": "Browser binary not found at \(browserPath)"]
         }
 
         let args: [String] = (mode == "normal")
             ? ["--profile-directory=\(profileDir)", url]
             : ["--profile-directory=\(profileDir)", "--app=\(url)"]
 
-        let result = ChromeIPC.open(
-            chromePath: chromePath,
+        let result = ChromiumIPC.open(
+            browserPath: browserPath,
             argumentsList: [args],
             homeURL: homeURL
         )

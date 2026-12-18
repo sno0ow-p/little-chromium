@@ -8,16 +8,16 @@ LAUNCHER_SRC="$SCRIPT_DIR/Launcher/main.swift"
 PLIST_TEMPLATE="$SCRIPT_DIR/Launcher/Info.plist.template"
 ICON_SRC="$SCRIPT_DIR/Assets/generate-icon.swift"
 NATIVE_HOST_SRC="$SCRIPT_DIR/NativeHost/main.swift"
-CHROME_IPC_SRC="$SCRIPT_DIR/Shared/ChromeIPC.swift"
+CHROMIUM_IPC_SRC="$SCRIPT_DIR/Shared/ChromiumIPC.swift"
 
 APP_DIR="/Applications"
-CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-CHROME_LOCAL_STATE="$HOME/Library/Application Support/Google/Chrome/Local State"
-CONFIG_DIR="$HOME/Library/Application Support/LittleChrome"
+BROWSER_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+BROWSER_LOCAL_STATE="$HOME/Library/Application Support/Google/Chrome/Local State"
+CONFIG_DIR="$HOME/Library/Application Support/LittleChromium"
 CONFIG_FILE="$CONFIG_DIR/profiles.json"
 NATIVE_HOST_WRAPPER="$CONFIG_DIR/native-host"
 NATIVE_MANIFEST_DIR="$HOME/Library/Application Support/Google/Chrome/NativeMessagingHosts"
-NATIVE_MANIFEST_NAME="dev.sno0ow.little_chrome"
+NATIVE_MANIFEST_NAME="dev.sno0ow.little_chromium"
 NATIVE_MANIFEST_FILE="$NATIVE_MANIFEST_DIR/$NATIVE_MANIFEST_NAME.json"
 EXTENSION_ID="bpgkgbfbkkagdbkhmjnhjlmbmkllddne"
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
@@ -33,13 +33,13 @@ usage() {
 Usage: $(basename "$0") [options]
 
 Options:
-  --list                     List detected Chrome profiles and installed Little Chrome apps
+  --list                     List detected browser profiles and installed Little Chromium apps
   --profiles "Work,Personal" Non-interactively build only the specified profiles (by name or directory)
   --picker                   Also install the single profile-picker app (Little Chrome.app)
   --no-picker                Skip installing the single profile-picker app
   --app-dir <path>           Override .app install directory (default: /Applications)
-  --remove                   Interactively remove installed Little Chrome apps
-  --skip-native-host         Skip registering the Chrome Native Messaging Host
+  --remove                   Interactively remove installed Little Chromium apps
+  --skip-native-host         Skip registering the Native Messaging Host
   -h, --help                 Show this help message
 EOF
 }
@@ -100,12 +100,12 @@ if [[ "$MODE_REMOVE" == true ]]; then
   done < <(find "$APP_DIR" -maxdepth 1 -name "Little Chrome*.app" -type d 2>/dev/null | sort)
 
   if [[ ${#installed_apps[@]} -eq 0 ]]; then
-    echo "No Little Chrome apps found in $APP_DIR."
+    echo "No Little Chromium apps found in $APP_DIR."
     exit 0
   fi
 
   echo ""
-  echo "Installed Little Chrome apps ($APP_DIR):"
+  echo "Installed Little Chromium apps ($APP_DIR):"
   for i in "${!installed_apps[@]}"; do
     printf "  [%d] %s\n" "$((i + 1))" "$(basename "${installed_apps[$i]}")"
   done
@@ -135,14 +135,14 @@ if [[ "$MODE_REMOVE" == true ]]; then
   exit 0
 fi
 
-# Verify Chrome Local State exists
-if [[ ! -f "$CHROME_LOCAL_STATE" ]]; then
-  echo "Error: Chrome Local State file not found: $CHROME_LOCAL_STATE" >&2
+# Verify browser Local State exists
+if [[ ! -f "$BROWSER_LOCAL_STATE" ]]; then
+  echo "Error: Browser Local State file not found: $BROWSER_LOCAL_STATE" >&2
   echo "Please launch Google Chrome at least once and try again." >&2
   exit 1
 fi
 
-# Read Chrome profiles as TSV: directory<TAB>name<TAB>email
+# Read browser profiles as TSV: directory<TAB>name<TAB>email
 PROFILE_DIRS=()
 PROFILE_NAMES=()
 PROFILE_EMAILS=()
@@ -152,7 +152,7 @@ while IFS=$'\t' read -r p_dir p_name p_email; do
   PROFILE_DIRS+=("$p_dir")
   PROFILE_NAMES+=("$p_name")
   PROFILE_EMAILS+=("$p_email")
-done < <("$PYTHON_BIN" - "$CHROME_LOCAL_STATE" <<'PY'
+done < <("$PYTHON_BIN" - "$BROWSER_LOCAL_STATE" <<'PY'
 import json, sys
 path = sys.argv[1]
 data = json.load(open(path, encoding="utf-8"))
@@ -169,7 +169,7 @@ PY
 )
 
 if [[ ${#PROFILE_DIRS[@]} -eq 0 ]]; then
-  echo "Error: No Chrome profiles found." >&2
+  echo "Error: No browser profiles found." >&2
   exit 1
 fi
 
@@ -290,14 +290,14 @@ else
 fi
 
 # Compile Swift launcher & icon generator once into temp dir
-BUILD_TMP="$(mktemp -d /tmp/little-chrome-build.XXXXXX)"
+BUILD_TMP="$(mktemp -d /tmp/little-chromium-build.XXXXXX)"
 trap 'rm -rf "$BUILD_TMP"' EXIT
 
-MODULE_CACHE="/tmp/little-chrome-swift-module-cache"
+MODULE_CACHE="/tmp/little-chromium-swift-module-cache"
 mkdir -p "$MODULE_CACHE"
 
 echo "1/4. Compiling macOS launcher and icon generator..."
-swiftc -module-cache-path "$MODULE_CACHE" -O -framework AppKit "$LAUNCHER_SRC" "$CHROME_IPC_SRC" -o "$BUILD_TMP/LittleChrome"
+swiftc -module-cache-path "$MODULE_CACHE" -O -framework AppKit "$LAUNCHER_SRC" "$CHROMIUM_IPC_SRC" -o "$BUILD_TMP/LittleChromium"
 swiftc -module-cache-path "$MODULE_CACHE" -O -framework AppKit "$ICON_SRC" -o "$BUILD_TMP/generate-icon"
 
 # Helper to build a single .app bundle
@@ -314,8 +314,8 @@ build_app_bundle() {
   local staging_app="$BUILD_TMP/$app_name.app"
 
   mkdir -p "$staging_app/Contents/MacOS" "$staging_app/Contents/Resources"
-  cp "$BUILD_TMP/LittleChrome" "$staging_app/Contents/MacOS/LittleChrome"
-  chmod +x "$staging_app/Contents/MacOS/LittleChrome"
+  cp "$BUILD_TMP/LittleChromium" "$staging_app/Contents/MacOS/LittleChromium"
+  chmod +x "$staging_app/Contents/MacOS/LittleChromium"
 
   if [[ -n "$badge" ]]; then
     "$BUILD_TMP/generate-icon" --icns "$staging_app/Contents/Resources/AppIcon.icns" --badge "$badge" --color-index "$color_index"
@@ -345,7 +345,7 @@ PY
   mkdir -p "$APP_DIR"
   rm -rf "$target_app"
   mv "$staging_app" "$target_app"
-  pkill -f "$target_app/Contents/MacOS/LittleChrome" >/dev/null 2>&1 || true
+  pkill -f "$target_app/Contents/MacOS/LittleChromium" >/dev/null 2>&1 || true
 
   if [[ -x "$LSREGISTER" ]]; then
     "$LSREGISTER" -f "$target_app" >/dev/null 2>&1 || true
@@ -360,10 +360,10 @@ for idx in "${SELECTED_INDICES[@]}"; do
   SELECTED_JSON_ARGS+=("${PROFILE_DIRS[$idx]}" "${PROFILE_NAMES[$idx]}" "${PROFILE_EMAILS[$idx]}")
 done
 
-"$PYTHON_BIN" - "$CONFIG_FILE" "$CHROME_PATH" "${SELECTED_JSON_ARGS[@]}" <<'PY'
+"$PYTHON_BIN" - "$CONFIG_FILE" "$BROWSER_PATH" "${SELECTED_JSON_ARGS[@]}" <<'PY'
 import json, sys
 out_path = sys.argv[1]
-chrome_path = sys.argv[2]
+browser_path = sys.argv[2]
 rest = sys.argv[3:]
 profiles = []
 for i in range(0, len(rest), 3):
@@ -374,7 +374,7 @@ for i in range(0, len(rest), 3):
         "email": e if e else None,
     })
 payload = {
-    "chromePath": chrome_path,
+    "browserPath": browser_path,
     "profiles": profiles,
 }
 with open(out_path, "w", encoding="utf-8") as f:
@@ -392,7 +392,7 @@ for idx in "${SELECTED_INDICES[@]}"; do
   safe_name="$(sanitize_app_profile_name "$p_name")"
   slug="$(slugify "$p_dir")"
   app_title="Little Chrome ($safe_name)"
-  bundle_id="dev.sno0ow.little-chrome.profile.$slug"
+  bundle_id="dev.sno0ow.little-chromium.chrome.profile.$slug"
   badge="${p_name:0:1}"
 
   build_app_bundle "$app_title" "$bundle_id" "direct" "$p_dir" "$p_name" "$badge" "$color_idx"
@@ -401,14 +401,14 @@ for idx in "${SELECTED_INDICES[@]}"; do
 done
 
 if [[ "$INSTALL_PICKER" == "yes" ]]; then
-  build_app_bundle "Little Chrome" "dev.sno0ow.little-chrome.picker" "picker" "" "" "" 0
+  build_app_bundle "Little Chrome" "dev.sno0ow.little-chromium.chrome.picker" "picker" "" "" "" 0
   INSTALLED_LIST+=("$APP_DIR/Little Chrome.app")
 fi
 
 # Register Native Messaging Host (compiled native Swift binary for instant response)
 if [[ "$SKIP_NATIVE_HOST" == false ]]; then
-  echo "4/4. Compiling and registering Chrome Native Messaging Host..."
-  swiftc -module-cache-path "$MODULE_CACHE" -O -framework AppKit "$NATIVE_HOST_SRC" "$CHROME_IPC_SRC" -o "$BUILD_TMP/native-host"
+  echo "4/4. Compiling and registering Native Messaging Host..."
+  swiftc -module-cache-path "$MODULE_CACHE" -O -framework AppKit "$NATIVE_HOST_SRC" "$CHROMIUM_IPC_SRC" -o "$BUILD_TMP/native-host"
   codesign --force --sign - "$BUILD_TMP/native-host" >/dev/null 2>&1
   mv "$BUILD_TMP/native-host" "$NATIVE_HOST_WRAPPER"
   chmod +x "$NATIVE_HOST_WRAPPER"
@@ -419,7 +419,7 @@ import json, sys
 out_path, name, host_path, ext_id = sys.argv[1:]
 manifest = {
     "name": name,
-    "description": "Little Chrome Native Messaging Host",
+    "description": "Little Chromium Native Messaging Host",
     "path": host_path,
     "type": "stdio",
     "allowed_origins": [f"chrome-extension://{ext_id}/"],
@@ -439,6 +439,6 @@ for item in "${INSTALLED_LIST[@]}"; do
 done
 echo ""
 echo "Next steps:"
-echo "  1. Open chrome://extensions (enable Developer mode) in each Chrome profile you use and load:"
+echo "  1. Open chrome://extensions (enable Developer mode) in each browser profile you use and load:"
 echo "     $REPO_ROOT/extension"
-echo "  2. Select Little Chrome in macOS System Settings -> Default web browser or in your preferred URL router."
+echo "  2. Select your installed Little Chromium app (e.g. Little Chrome.app) in macOS System Settings -> Default web browser or in your preferred URL router."

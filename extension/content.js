@@ -1,6 +1,6 @@
 (() => {
   if (window.top !== window) return;
-  if (document.getElementById("little-chrome-floating-host")) return;
+  if (document.getElementById("little-chromium-floating-host")) return;
 
   let hostEl = null;
   let shadow = null;
@@ -114,7 +114,7 @@
       return;
     }
 
-    const openParsed = parseShortcut(commandShortcuts["open-in-chrome"] || "⇧⌘O");
+    const openParsed = parseShortcut(commandShortcuts["open-in-browser"] || "⇧⌘O");
     if (matchesEventShortcut(e, openParsed)) {
       e.preventDefault();
       e.stopPropagation();
@@ -123,7 +123,7 @@
       return;
     }
 
-    const closeParsed = parseShortcut(commandShortcuts["close-little-chrome"] || "⇧⌘W");
+    const closeParsed = parseShortcut(commandShortcuts["close-little-chromium"] || "⇧⌘W");
     if (matchesEventShortcut(e, closeParsed)) {
       e.preventDefault();
       e.stopPropagation();
@@ -158,7 +158,7 @@
 
     if (!urlBarHostEl) {
       urlBarHostEl = document.createElement("div");
-      urlBarHostEl.id = "little-chrome-urlbar-host";
+      urlBarHostEl.id = "little-chromium-urlbar-host";
       urlBarHostEl.style.cssText =
         "all: initial; position: fixed; inset: 0; z-index: 2147483647; pointer-events: auto;";
       urlBarShadow = urlBarHostEl.attachShadow({ mode: "closed" });
@@ -269,7 +269,7 @@
             <button class="go-btn" id="lc-url-go" type="button">Go</button>
           </div>
           <div class="hint">
-            <span>Enter: Open in popup  ·  ⌘Enter: Open in main Chrome window</span>
+            <span>Enter: Open in popup  ·  ⌘Enter: Open in main browser window</span>
             <span>Esc: Close</span>
           </div>
         </div>
@@ -354,7 +354,7 @@
     if (hostEl) return;
 
     hostEl = document.createElement("div");
-    hostEl.id = "little-chrome-floating-host";
+    hostEl.id = "little-chromium-floating-host";
     hostEl.style.cssText =
       "all: initial; position: fixed; z-index: 2147483647; pointer-events: none;";
 
@@ -494,7 +494,7 @@
     if (hostEl && hostEl.parentNode) {
       hostEl.parentNode.removeChild(hostEl);
     }
-    const stray = document.getElementById("little-chrome-floating-host");
+    const stray = document.getElementById("little-chromium-floating-host");
     if (stray && stray.parentNode) {
       stray.parentNode.removeChild(stray);
     }
@@ -505,8 +505,8 @@
   function render() {
     if (!shadow) return;
 
-    const openShortcutLabel = commandShortcuts["open-in-chrome"] || "⇧⌘O";
-    const closeShortcutLabel = commandShortcuts["close-little-chrome"] || "⇧⌘W";
+    const openShortcutLabel = commandShortcuts["open-in-browser"] || "⇧⌘O";
+    const closeShortcutLabel = commandShortcuts["close-little-chromium"] || "⇧⌘W";
 
     shadow.innerHTML = `
       <style>
@@ -593,7 +593,7 @@
         }
       </style>
       <div class="pill" id="lc-pill">
-        <button class="btn open" id="lc-open-main" type="button" aria-label="Open in Chrome" title="Open in Chrome (${escapeHtml(openShortcutLabel)})">${OPEN_ICON}</button>
+        <button class="btn open" id="lc-open-main" type="button" aria-label="Open in main window" title="Open in main window (${escapeHtml(openShortcutLabel)})">${OPEN_ICON}</button>
         <div class="sep"></div>
         <button class="btn close" id="lc-close" type="button" aria-label="Close popup" title="Close popup (${escapeHtml(closeShortcutLabel)})">${CLOSE_ICON}</button>
       </div>

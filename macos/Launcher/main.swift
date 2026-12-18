@@ -10,8 +10,8 @@ struct ProfileEntry: Codable, Equatable {
     let email: String?
 }
 
-struct LittleChromeConfig: Codable {
-    let chromePath: String?
+struct LittleChromiumConfig: Codable {
+    let browserPath: String?
     let profiles: [ProfileEntry]
 }
 
@@ -28,18 +28,18 @@ struct WindowBounds: Codable {
     let height: Int
 }
 
-// MARK: - Config, Source App Capture & Chrome Launching
+// MARK: - Config, Source App Capture & Browser Launching
 
-enum ChromeLauncher {
-    static let defaultChromePath = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+enum BrowserLauncher {
+    static let defaultBrowserPath = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
     static let ignoredSourceBundlePrefixes = [
-        "dev.sno0ow.little-chrome",
+        "dev.sno0ow.little-chromium",
         "com.google.Chrome"
     ]
 
     static var supportDirURL: URL {
         FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/LittleChrome")
+            .appendingPathComponent("Library/Application Support/LittleChromium")
     }
 
     static var configURL: URL {
@@ -58,7 +58,7 @@ enum ChromeLauncher {
         supportDirURL.appendingPathComponent("debug.log")
     }
 
-    static var chromeLocalStateURL: URL {
+    static var browserLocalStateURL: URL {
         FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/Google/Chrome/Local State")
     }
@@ -78,17 +78,17 @@ enum ChromeLauncher {
         }
     }
 
-    static func loadConfig() -> LittleChromeConfig {
+    static func loadConfig() -> LittleChromiumConfig {
         if let data = try? Data(contentsOf: configURL),
-           let cfg = try? JSONDecoder().decode(LittleChromeConfig.self, from: data),
+           let cfg = try? JSONDecoder().decode(LittleChromiumConfig.self, from: data),
            !cfg.profiles.isEmpty {
             return cfg
         }
-        return LittleChromeConfig(chromePath: defaultChromePath, profiles: loadAllChromeProfiles())
+        return LittleChromiumConfig(browserPath: defaultBrowserPath, profiles: loadAllBrowserProfiles())
     }
 
-    static func loadAllChromeProfiles() -> [ProfileEntry] {
-        guard let data = try? Data(contentsOf: chromeLocalStateURL),
+    static func loadAllBrowserProfiles() -> [ProfileEntry] {
+        guard let data = try? Data(contentsOf: browserLocalStateURL),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let profile = json["profile"] as? [String: Any],
               let infoCache = profile["info_cache"] as? [String: [String: Any]] else {
@@ -196,10 +196,10 @@ enum ChromeLauncher {
     }
 
     @MainActor
-    static func open(urls: [URL], profileDirectory: String, openInNormalWindow: Bool, chromePath: String? = nil) {
-        let executablePath = chromePath ?? loadConfig().chromePath ?? defaultChromePath
+    static func open(urls: [URL], profileDirectory: String, openInNormalWindow: Bool, browserPath: String? = nil) {
+        let executablePath = browserPath ?? loadConfig().browserPath ?? defaultBrowserPath
         guard FileManager.default.isExecutableFile(atPath: executablePath) else {
-            log("Chrome binary not executable at \(executablePath)")
+            log("Browser binary not executable at \(executablePath)")
             return
         }
 
@@ -223,17 +223,17 @@ enum ChromeLauncher {
             }
         }
 
-        let result = ChromeIPC.open(
-            chromePath: executablePath,
+        let result = ChromiumIPC.open(
+            browserPath: executablePath,
             argumentsList: argumentsList,
-            onChromeRunning: { runningChrome in
+            onBrowserRunning: { runningBrowser in
                 if #available(macOS 14.0, *) {
-                    NSApp.yieldActivation(to: runningChrome)
+                    NSApp.yieldActivation(to: runningBrowser)
                 }
             }
         )
         let fallbackInfo = result.fallbackReason.map { " fallback=\($0)" } ?? ""
-        log("Launched Chrome method=\(result.method.rawValue) ms=\(result.elapsedMs)\(fallbackInfo) profile=\(profileDirectory) normal=\(openInNormalWindow) count=\(urls.count)")
+        log("Launched browser method=\(result.method.rawValue) ms=\(result.elapsedMs)\(fallbackInfo) profile=\(profileDirectory) normal=\(openInNormalWindow) count=\(urls.count)")
     }
 }
 
@@ -463,7 +463,7 @@ final class PickerWindow: NSWindow {
 @MainActor
 final class ProfilePickerController: NSObject {
     private let urls: [URL]
-    private let config: LittleChromeConfig
+    private let config: LittleChromiumConfig
     let sourceApp: SourceAppRecord?
     private let onComplete: (Bool) -> Void
 
@@ -480,7 +480,7 @@ final class ProfilePickerController: NSObject {
     private var globalMouseMonitor: Any?
     private var localKeyMonitor: Any?
 
-    init(urls: [URL], config: LittleChromeConfig, sourceApp: SourceAppRecord?, onComplete: @escaping (Bool) -> Void) {
+    init(urls: [URL], config: LittleChromiumConfig, sourceApp: SourceAppRecord?, onComplete: @escaping (Bool) -> Void) {
         self.urls = urls
         self.config = config
         self.sourceApp = sourceApp
@@ -488,9 +488,9 @@ final class ProfilePickerController: NSObject {
         super.init()
 
         let configuredDirs = Set(config.profiles.map { $0.directory })
-        let allChrome = ChromeLauncher.loadAllChromeProfiles()
+        let allProfiles = BrowserLauncher.loadAllBrowserProfiles()
         self.displayedProfiles = config.profiles
-        self.extraProfiles = allChrome.filter { !configuredDirs.contains($0.directory) }
+        self.extraProfiles = allProfiles.filter { !configuredDirs.contains($0.directory) }
     }
 
     func show() {
@@ -518,7 +518,7 @@ final class ProfilePickerController: NSObject {
                 }
                 let clickLoc = NSEvent.mouseLocation
                 if !win.frame.contains(clickLoc) {
-                    self.finish(didLaunchChrome: false)
+                    self.finish(didLaunchBrowser: false)
                 }
             }
         }
@@ -675,7 +675,7 @@ final class ProfilePickerController: NSObject {
         ])
 
         if hasExtraButton {
-            let showMoreBtn = FirstClickButton(title: "Show other Chrome profiles (+\(extraProfiles.count))", target: self, action: #selector(handleShowAllProfiles))
+            let showMoreBtn = FirstClickButton(title: "Show other profiles (+\(extraProfiles.count))", target: self, action: #selector(handleShowAllProfiles))
             showMoreBtn.isBordered = false
             showMoreBtn.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
             showMoreBtn.contentTintColor = .secondaryLabelColor
@@ -717,7 +717,7 @@ final class ProfilePickerController: NSObject {
     }
 
     @objc private func handleCloseClicked() {
-        finish(didLaunchChrome: false)
+        finish(didLaunchBrowser: false)
     }
 
     @objc private func handleShowAllProfiles() {
@@ -760,7 +760,7 @@ final class ProfilePickerController: NSObject {
         let openNormal = event.modifierFlags.contains(.command)
         switch event.keyCode {
         case 53: // Esc
-            finish(didLaunchChrome: false)
+            finish(didLaunchBrowser: false)
             return true
         case 126: // Up arrow
             let next = (selectedIndex - 1 + rowViews.count) % rowViews.count
@@ -797,27 +797,27 @@ final class ProfilePickerController: NSObject {
         removeEventMonitors()
         window?.orderOut(nil)
         if !openInNormalWindow {
-            ChromeLauncher.saveSourceApp(sourceApp)
+            BrowserLauncher.saveSourceApp(sourceApp)
         }
-        ChromeLauncher.open(
+        BrowserLauncher.open(
             urls: urls,
             profileDirectory: profile.directory,
             openInNormalWindow: openInNormalWindow,
-            chromePath: config.chromePath
+            browserPath: config.browserPath
         )
-        finish(didLaunchChrome: true)
+        finish(didLaunchBrowser: true)
     }
 
-    private func finish(didLaunchChrome: Bool) {
+    private func finish(didLaunchBrowser: Bool) {
         guard !completed else { return }
         completed = true
         removeEventMonitors()
         window?.orderOut(nil)
         window = nil
-        if !didLaunchChrome {
+        if !didLaunchBrowser {
             NSApp.hide(nil)
         }
-        onComplete(didLaunchChrome)
+        onComplete(didLaunchBrowser)
     }
 }
 
@@ -831,21 +831,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var initialSourceApp: SourceAppRecord?
 
     private var mode: String {
-        (Bundle.main.infoDictionary?["LittleChromeMode"] as? String) ?? "picker"
+        (Bundle.main.infoDictionary?["LittleChromiumMode"] as? String) ?? "picker"
     }
 
     private var fixedProfileDirectory: String? {
-        let dir = Bundle.main.infoDictionary?["LittleChromeProfileDirectory"] as? String
+        let dir = Bundle.main.infoDictionary?["LittleChromiumProfileDirectory"] as? String
         return (dir?.isEmpty == false) ? dir : nil
     }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
-        initialSourceApp = ChromeLauncher.detectCurrentSourceApp()
+        initialSourceApp = BrowserLauncher.detectCurrentSourceApp()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if initialSourceApp == nil {
-            initialSourceApp = ChromeLauncher.detectCurrentSourceApp()
+            initialSourceApp = BrowserLauncher.detectCurrentSourceApp()
         }
 
         let cliURLs = CommandLine.arguments.dropFirst().compactMap { arg -> URL? in
@@ -881,13 +881,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         exitTimer = nil
 
         // Prefer fresh source app detection; fall back to previous/initial if our own picker was active
-        let freshSource = ChromeLauncher.detectCurrentSourceApp()
+        let freshSource = BrowserLauncher.detectCurrentSourceApp()
         let sourceApp = freshSource ?? pickerController?.sourceApp ?? initialSourceApp
         initialSourceApp = nil
 
         if mode == "direct", let profileDir = fixedProfileDirectory {
-            ChromeLauncher.saveSourceApp(sourceApp)
-            ChromeLauncher.open(urls: urls, profileDirectory: profileDir, openInNormalWindow: false)
+            BrowserLauncher.saveSourceApp(sourceApp)
+            BrowserLauncher.open(urls: urls, profileDirectory: profileDir, openInNormalWindow: false)
             scheduleTerminate(delay: 0.25)
             return
         }
@@ -896,11 +896,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pickerController?.dismissWithoutTerminating()
         pickerController = nil
 
-        let config = ChromeLauncher.loadConfig()
-        pickerController = ProfilePickerController(urls: urls, config: config, sourceApp: sourceApp) { [weak self] didLaunchChrome in
+        let config = BrowserLauncher.loadConfig()
+        pickerController = ProfilePickerController(urls: urls, config: config, sourceApp: sourceApp) { [weak self] didLaunchBrowser in
             self?.pickerController = nil
-            if didLaunchChrome {
-                // Wait until Chrome finishes creating & focusing the --app window before exiting
+            if didLaunchBrowser {
+                // Wait until the browser finishes creating & focusing the --app window before exiting
                 self?.scheduleTerminate(delay: 0.65)
             } else {
                 // Cancelled via Esc / close button / outside click: exit immediately so source app regains focus with 0ms delay

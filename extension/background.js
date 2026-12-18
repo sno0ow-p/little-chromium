@@ -1,4 +1,4 @@
-const NATIVE_HOST_NAME = "dev.sno0ow.little_chrome";
+const NATIVE_HOST_NAME = "dev.sno0ow.little_chromium";
 
 const DEFAULT_SETTINGS = {
   autoResize: true,
@@ -317,7 +317,7 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   });
 });
 
-// MARK: - Track Normal Window Focus, Little Chrome Bounds & Close Restore
+// MARK: - Track Normal Window Focus, Little Chromium Bounds & Close Restore
 
 chrome.windows.onFocusChanged.addListener(async (windowId) => {
   if (windowId === chrome.windows.WINDOW_ID_NONE) return;
@@ -538,7 +538,7 @@ async function applyPopupGeometry(win, settings, existingCount) {
     }
   }
 
-  // Re-assert focus briefly after launch so Chrome main window cannot steal Cmd+W focus
+  // Re-assert focus briefly after launch so the main browser window cannot steal Cmd+W focus
   setTimeout(async () => {
     try {
       const state = await getSessionState();
@@ -584,7 +584,7 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
   }
 });
 
-// MARK: - Promote Little Chrome Tab to Main Chrome Window
+// MARK: - Promote Little Chromium Tab to Main Browser Window
 
 async function findTargetNormalWindow(state) {
   const normalWindows = await chrome.windows.getAll({ windowTypes: ["normal"] });
@@ -643,7 +643,7 @@ async function closePopupAndRestore(windowId) {
   return { ok: true };
 }
 
-async function promoteTabToMainChrome(tab) {
+async function promoteTabToMainWindow(tab) {
   if (!tab || typeof tab.id !== "number" || typeof tab.windowId !== "number") {
     return { ok: false, error: "Invalid tab" };
   }
@@ -656,7 +656,7 @@ async function promoteTabToMainChrome(tab) {
   }
 
   if (!sourceWindow || !isStandaloneWindowType(sourceWindow.type)) {
-    return { ok: false, error: "Not a Little Chrome popup window" };
+    return { ok: false, error: "Not a Little Chromium popup window" };
   }
 
   const state = await getSessionState();
@@ -710,7 +710,7 @@ async function promoteTabToMainChrome(tab) {
     setTimeout(() => notifyUnmountLittleBar(tab.id), 150);
     return { ok: true, method: "direct-move" };
   } catch {
-    // Expected if Chrome restricts cross-type tabs.move
+    // Expected if browser restricts cross-type tabs.move
   }
 
   // Tier 2: Reload-free 2-step reparent
@@ -801,15 +801,15 @@ async function getCommandShortcuts() {
 }
 
 chrome.commands.onCommand.addListener(async (command, tab) => {
-  if (command === "open-in-chrome") {
+  if (command === "open-in-browser") {
     const targetTab = await getActiveStandaloneTab(tab);
     if (targetTab) {
-      await promoteTabToMainChrome(targetTab);
+      await promoteTabToMainWindow(targetTab);
     }
     return;
   }
 
-  if (command === "close-little-chrome") {
+  if (command === "close-little-chromium") {
     const targetTab = await getActiveStandaloneTab(tab);
     if (targetTab && typeof targetTab.windowId === "number") {
       await closePopupAndRestore(targetTab.windowId);
@@ -912,7 +912,7 @@ async function handleMessage(message, sender) {
     case "promoteToMain": {
       const tab = sender?.tab;
       if (!tab) return { ok: false, error: "No sender tab" };
-      return await promoteTabToMainChrome(tab);
+      return await promoteTabToMainWindow(tab);
     }
 
     case "closeAndRestore": {

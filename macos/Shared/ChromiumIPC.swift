@@ -2,69 +2,69 @@ import AppKit
 import Darwin
 import Foundation
 
-enum ChromeLaunchMethod: String {
+enum ChromiumLaunchMethod: String {
     case ipc
     case spawn
 }
 
-struct ChromeLaunchResult {
-    let method: ChromeLaunchMethod
+struct ChromiumLaunchResult {
+    let method: ChromiumLaunchMethod
     let elapsedMs: Int
     let fallbackReason: String?
     let spawnError: String?
 }
 
-enum ChromeIPC {
-    static func userDataDirectory(forChromePath chromePath: String, homeURL: URL) -> URL? {
+enum ChromiumIPC {
+    static func userDataDirectory(forBrowserPath browserPath: String, homeURL: URL) -> URL? {
         let appSupport = homeURL.appendingPathComponent("Library/Application Support/Google")
-        if chromePath.contains("/Google Chrome.app/") {
+        if browserPath.contains("/Google Chrome.app/") {
             return appSupport.appendingPathComponent("Chrome")
         }
-        if chromePath.contains("/Google Chrome Beta.app/") {
+        if browserPath.contains("/Google Chrome Beta.app/") {
             return appSupport.appendingPathComponent("Chrome Beta")
         }
-        if chromePath.contains("/Google Chrome Canary.app/") {
+        if browserPath.contains("/Google Chrome Canary.app/") {
             return appSupport.appendingPathComponent("Chrome Canary")
         }
-        if chromePath.contains("/Google Chrome Dev.app/") {
+        if browserPath.contains("/Google Chrome Dev.app/") {
             return appSupport.appendingPathComponent("Chrome Dev")
         }
         return nil
     }
 
-    /// Sends command-line arguments directly to an already-running Chrome instance over its
+    /// Sends command-line arguments directly to an already-running Chromium instance over its
     /// ProcessSingleton Unix domain socket (`SingletonSocket`), avoiding `posix_spawn` of the
-    /// Chrome binary (which can stall for 5+ seconds on macOS Gatekeeper / syspolicyd cache misses
+    /// browser binary (which can stall for 5+ seconds on macOS Gatekeeper / syspolicyd cache misses
     /// and always pays dyld/framework load overhead).
     static func open(
-        chromePath: String,
+        browserPath: String,
         argumentsList: [[String]],
         homeURL: URL = FileManager.default.homeDirectoryForCurrentUser,
-        onChromeRunning: ((NSRunningApplication) -> Void)? = nil
-    ) -> ChromeLaunchResult {
+        onBrowserRunning: ((NSRunningApplication) -> Void)? = nil
+    ) -> ChromiumLaunchResult {
         let start = DispatchTime.now().uptimeNanoseconds
 
         var fallbackReason: String?
-        if let userDataDir = userDataDirectory(forChromePath: chromePath, homeURL: homeURL) {
+        if let userDataDir = userDataDirectory(forBrowserPath: browserPath, homeURL: homeURL) {
             switch sendAllViaSingletonSocket(
                 userDataDir: userDataDir,
-                chromePath: chromePath,
+                browserPath: browserPath,
                 argumentsList: argumentsList,
-                onChromeRunning: onChromeRunning
+                onBrowserRunning: onBrowserRunning
             ) {
             case .success:
                 let ms = Int((DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
-                return ChromeLaunchResult(method: .ipc, elapsedMs: ms, fallbackReason: nil, spawnError: nil)
+                return ChromiumLaunchResult(method: .ipc, elapsedMs: ms, fallbackReason: nil, spawnError: nil)
             case .failure(let reason):
                 fallbackReason = reason.message
             }
         } else {
-            fallbackReason = "unsupported-chrome-path"
+            fallbackReason = "unsupported-browser-path"
         }
 
-        let spawnErr = spawnChrome(chromePath: chromePath, argumentsList: argumentsList)
+        let spawnErr = spawnBrowser(browserPath: browserPath, argumentsList: argumentsList)
         let ms = Int((DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
-        return ChromeLaunchResult(method: .spawn, elapsedMs: ms, fallbackReason: fallbackReason, spawnError: spawnErr)
+        return ChromiumLaunchResult(method: .spawn, elapsedMs: ms, fallbackReason: fallbackReason, spawnError: spawnErr)
     }
 
     private struct IPCError: Error {
@@ -73,13 +73,13 @@ enum ChromeIPC {
 
     private static func sendAllViaSingletonSocket(
         userDataDir: URL,
-        chromePath: String,
+        browserPath: String,
         argumentsList: [[String]],
-        onChromeRunning: ((NSRunningApplication) -> Void)?
+        onBrowserRunning: ((NSRunningApplication) -> Void)?
     ) -> Result<Void, IPCError> {
         let fm = FileManager.default
 
-        // 1. Verify SingletonLock points to a live Chrome process
+        // 1. Verify SingletonLock points to a live browser process
         let lockPath = userDataDir.appendingPathComponent("SingletonLock").path
         guard let lockTarget = try? fm.destinationOfSymbolicLink(atPath: lockPath),
               let dashIdx = lockTarget.lastIndex(of: "-"),
@@ -94,7 +94,7 @@ enum ChromeIPC {
 
         guard let runningApp = NSRunningApplication(processIdentifier: pid),
               !runningApp.isTerminated else {
-            return .failure(IPCError(message: "chrome-not-running"))
+            return .failure(IPCError(message: "browser-not-running"))
         }
 
         // 2. Resolve SingletonSocket symlink target
@@ -125,7 +125,7 @@ enum ChromeIPC {
         }
 
         // 4. Notify caller (e.g. cooperative activation handoff) before dispatching IPC
-        onChromeRunning?(runningApp)
+        onBrowserRunning?(runningApp)
 
         // 5. Send each invocation payload over SingletonSocket
         let cwd = fm.currentDirectoryPath.isEmpty ? "/" : fm.currentDirectoryPath
@@ -133,7 +133,7 @@ enum ChromeIPC {
             let result = sendSingleMessage(
                 socketPath: socketPath,
                 currentDir: cwd,
-                chromePath: chromePath,
+                browserPath: browserPath,
                 arguments: args
             )
             if case .failure(let err) = result {
@@ -142,7 +142,7 @@ enum ChromeIPC {
                     return .failure(err)
                 }
                 // Spawn remaining URLs via fallback if a subsequent IPC message fails
-                spawnChrome(chromePath: chromePath, argumentsList: Array(argumentsList[idx...]))
+                spawnBrowser(browserPath: browserPath, argumentsList: Array(argumentsList[idx...]))
                 return .success(())
             }
         }
@@ -153,7 +153,7 @@ enum ChromeIPC {
     private static func sendSingleMessage(
         socketPath: String,
         currentDir: String,
-        chromePath: String,
+        browserPath: String,
         arguments: [String]
     ) -> Result<Void, IPCError> {
         var addr = sockaddr_un()
@@ -222,7 +222,7 @@ enum ChromeIPC {
 
         // Chromium ProcessSingletonPosix wire format:
         // "START\0<current_dir>\0<argv[0]>\0<argv[1]>\0...\0<argv[n]>" (no trailing NUL)
-        var tokens: [String] = ["START", currentDir, chromePath]
+        var tokens: [String] = ["START", currentDir, browserPath]
         tokens.append(contentsOf: arguments)
 
         var payload = Data()
@@ -284,8 +284,8 @@ enum ChromeIPC {
     }
 
     @discardableResult
-    private static func spawnChrome(chromePath: String, argumentsList: [[String]]) -> String? {
-        let executableURL = URL(fileURLWithPath: chromePath)
+    private static func spawnBrowser(browserPath: String, argumentsList: [[String]]) -> String? {
+        let executableURL = URL(fileURLWithPath: browserPath)
         let nullInput = FileHandle(forReadingAtPath: "/dev/null")
         let nullOutput = FileHandle(forWritingAtPath: "/dev/null")
 
